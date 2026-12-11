@@ -1,3 +1,6 @@
 # Code owners must approve pull requests touching these paths.
-/.github/        @hunheng-777
-*                @hunheng-777
+# Add Member 1's GitHub username to the bottom rule once available.
+
+/.github/        @hunheng-777 @farit107 @vkcadt
+/app/            @hunheng-777 @rothasteallar
+*                @hunheng-777 @rothasteallar @farit107 @vkcadt
