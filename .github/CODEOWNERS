@@ -1,0 +1,3 @@
+# Code owners must approve pull requests touching these paths.
+/.github/        @hunheng-777
+*                @hunheng-777

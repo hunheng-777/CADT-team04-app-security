@@ -1,0 +1,161 @@
+name: DevSecOps Pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devsecops-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  SEMGREP_ARGS: >-
+    --config p/owasp-top-ten
+    --config p/python
+    --config p/flask
+    --config p/secrets
+    --metrics=off
+
+jobs:
+  # ==========================================================================
+  # JOB 1: MEMBER 3 - LINT & UNIT TESTS
+  # ==========================================================================
+  lint-test:
+    name: Lint and Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+          if [ -f app/requirements.txt ]; then pip install -r app/requirements.txt; fi
+
+      - name: Lint (flake8)
+        run: flake8 .
+
+      - name: Unit tests (pytest)
+        run: pytest
+
+  # ==========================================================================
+  # JOB 2: MEMBER 3 - SEMGREP SAST GATE
+  # ==========================================================================
+  semgrep-sast:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Semgrep scan (report, all severities)
+        run: semgrep scan $SEMGREP_ARGS --sarif-output=semgrep.sarif
+
+      - name: Upload SARIF to GitHub Security tab
+        if: ${{ always() && hashFiles('semgrep.sarif') != '' }}
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+      - name: Keep SARIF as build evidence
+        if: ${{ always() && hashFiles('semgrep.sarif') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          retention-days: 90
+
+      - name: Semgrep gate (fail on High/Critical)
+        run: semgrep scan $SEMGREP_ARGS --severity ERROR --error
+
+  # ==========================================================================
+  # JOB 3: SLOT FOR MEMBER 4 (OWASP ZAP DAST)
+  # Enable by setting repo variable ENABLE_DAST = true
+  # ==========================================================================
+  dast-zap:
+    name: DAST (OWASP ZAP)
+    if: ${{ vars.ENABLE_DAST == 'true' }}
+    needs: [lint-test, semgrep-sast]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: TODO Member 4 - replace this step
+        run: |
+          echo "Member 4: DAST job is enabled but not implemented yet."
+          exit 1
+
+  # ==========================================================================
+  # JOB 4: SLOT FOR MEMBER 5 (Syft CycloneDX SBOM)
+  # Enable by setting repo variable ENABLE_SBOM = true
+  # ==========================================================================
+  sbom-syft:
+    name: SBOM (Syft CycloneDX)
+    if: ${{ vars.ENABLE_SBOM == 'true' }}
+    needs: [lint-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: TODO Member 5 - replace this step
+        run: |
+          echo "Member 5: SBOM job is enabled but not implemented yet."
+          exit 1
+
+  # ==========================================================================
+  # JOB 5: SINGLE REQUIRED QUALITY GATE FOR BRANCH PROTECTION
+  # ==========================================================================
+  quality-gate:
+    name: Quality Gate
+    if: ${{ always() }}
+    needs: [lint-test, semgrep-sast, dast-zap, sbom-syft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Evaluate results
+        env:
+          LINT: ${{ needs.lint-test.result }}
+          SAST: ${{ needs.semgrep-sast.result }}
+          DAST: ${{ needs.dast-zap.result }}
+          SBOM: ${{ needs.sbom-syft.result }}
+        run: |
+          echo "lint-test=$LINT semgrep-sast=$SAST dast-zap=$DAST sbom-syft=$SBOM"
+          fail=0
+          [ "$LINT" = "success" ] || fail=1
+          [ "$SAST" = "success" ] || fail=1
+          for r in "$DAST" "$SBOM"; do
+            case "$r" in success|skipped) ;; *) fail=1 ;; esac
+          done
+          if [ "$fail" -ne 0 ]; then
+            echo "::error::Quality gate FAILED"
+            exit 1
+          fi
+          echo "Quality gate passed"

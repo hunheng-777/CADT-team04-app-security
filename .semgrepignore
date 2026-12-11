@@ -1,0 +1,6 @@
+tests/
+docs/
+.github/
+.venv/
+venv/
+node_modules/
