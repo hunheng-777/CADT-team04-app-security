@@ -1,3 +1,6 @@
 # Code owners must approve pull requests touching these paths.
-/.github/        @hunheng-777
-*                @hunheng-777
+
+/.github/        @hunheng-777 @farit107 @vkcadt
+/app/            @hunheng-777 @rothasteallar @Tola-Chhit
+/docs/           @hunheng-777 @Tola-Chhit
+*                @hunheng-777 @Tola-Chhit @rothasteallar @farit107 @vkcadt
