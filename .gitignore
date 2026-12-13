@@ -6,3 +6,20 @@ __pycache__/
 *.pyc
 
 !certs/t1_ca_cert.pem
+
+cert.pem
+certs/local_t1_ca.pem
+certs/local_t1_key.pem
+.pytest_cache/
+
+local_peer_sim.py
+run_local_test.py
+mint_token.py
+
+local_peer_sim.py
+run_local_test.py
+mint_token.py
+
+local_peer_sim.py
+run_local_test.py
+mint_token.py
