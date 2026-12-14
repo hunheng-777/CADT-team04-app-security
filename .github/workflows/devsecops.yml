@@ -122,13 +122,205 @@ jobs:
     needs: [lint-test]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: TODO Member 5 - replace this step
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install application dependencies
         run: |
-          echo "Member 5: SBOM job is enabled but not implemented yet."
-          exit 1
+          test -s app/requirements.txt
+          python -m venv app/.venv
+          app/.venv/bin/python -m pip install --upgrade pip==26.3.1
+          app/.venv/bin/python -m pip install -r app/requirements.txt
+          app/.venv/bin/python -m pip check
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.0
+        with:
+          cosign-release: v3.1.6
+
+      - name: Install Syft
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          curl -fsSL https://get.anchore.io/syft -o "$RUNNER_TEMP/install-syft.sh"
+          sh "$RUNNER_TEMP/install-syft.sh" -v -b "$HOME/.local/bin" v1.57.2
+
+      - name: Install CycloneDX CLI
+        run: |
+          curl -fsSL https://github.com/CycloneDX/cyclonedx-cli/releases/download/v0.33.1/cyclonedx-linux-x64 -o "$RUNNER_TEMP/cyclonedx"
+          echo "bfc8b2538da86fe239bc53658bbb63c1c8c510a293c1e6891aa5bea5d3c58746  $RUNNER_TEMP/cyclonedx" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/cyclonedx" /usr/local/bin/cyclonedx
+
+      - name: Generate SBOM
+        run: |
+          mkdir -p "$RUNNER_TEMP/sbom"
+          syft scan dir:app --source-name t4-backend \
+            --source-version "$GITHUB_SHA" \
+            -o "cyclonedx-json=$RUNNER_TEMP/sbom/sbom-cyclonedx.json"
+
+      - name: Validate SBOM
+        run: |
+          cyclonedx validate \
+            --input-file "$RUNNER_TEMP/sbom/sbom-cyclonedx.json" \
+            --input-format json \
+            --input-version v1_7 \
+            --fail-on-errors
+
+      - name: Check dependency coverage
+        run: |
+          app/.venv/bin/python -m pip freeze --all > "$RUNNER_TEMP/sbom/dependencies.txt"
+
+          comm -23 \
+            <(tr '[:upper:]_' '[:lower:]-' < "$RUNNER_TEMP/sbom/dependencies.txt" | sort -u) \
+            <(jq -r '.components[] | select(.type=="library") | "\(.name)==\(.version)"' "$RUNNER_TEMP/sbom/sbom-cyclonedx.json" | tr '[:upper:]_' '[:lower:]-' | sort -u) \
+            > "$RUNNER_TEMP/missing.txt"
+
+          if [ -s "$RUNNER_TEMP/missing.txt" ]; then
+            cat "$RUNNER_TEMP/missing.txt"
+            exit 1
+          fi
+
+          echo "Dependency coverage passed."
+
+      - name: Audit application dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/audit-env"
+          "$RUNNER_TEMP/audit-env/bin/pip" install pip-audit==2.10.1
+
+          "$RUNNER_TEMP/audit-env/bin/pip-audit" --strict \
+            --path "$PWD/app/.venv/lib/python${PYTHON_VERSION}/site-packages" \
+            --format json \
+            --output "$RUNNER_TEMP/sbom/vulnerability-audit.json"
+
+      - name: Verify vulnerability audit coverage
+        shell: bash
+        run: |
+          AUDIT="$RUNNER_TEMP/sbom/vulnerability-audit.json"
+
+          jq -e '
+            (.dependencies | length > 0) and
+            all(.dependencies[]; .skip_reason == null) and
+            all(.dependencies[]; (.vulns | type) == "array") and
+            all(.dependencies[]; (.vulns | length) == 0)
+          ' "$AUDIT" > /dev/null
+
+          comm -23 \
+            <(tr '[:upper:]_' '[:lower:]-' < "$RUNNER_TEMP/sbom/dependencies.txt" | sort -u) \
+            <(jq -r '.dependencies[] | "\(.name)==\(.version)"' "$AUDIT" | tr '[:upper:]_' '[:lower:]-' | sort -u) \
+            > "$RUNNER_TEMP/audit-missing.txt"
+
+          if [ -s "$RUNNER_TEMP/audit-missing.txt" ]; then
+            cat "$RUNNER_TEMP/audit-missing.txt"
+            echo "[FAIL] Incomplete vulnerability audit"
+            exit 1
+          fi
+
+          echo "[PASS] Vulnerability audit coverage verified"
+
+      - name: Sign and verify PR SBOM
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        env:
+          COSIGN_PASSWORD: ""
+        run: |
+          cd "$RUNNER_TEMP"
+          cosign generate-key-pair
+
+          cosign sign-blob --yes \
+            --key cosign.key \
+            --bundle sbom/sbom-cyclonedx.sigstore.json \
+            sbom/sbom-cyclonedx.json
+
+          cosign verify-blob \
+            --key cosign.pub \
+            --bundle sbom/sbom-cyclonedx.sigstore.json \
+            sbom/sbom-cyclonedx.json
+
+          cp cosign.pub sbom/
+          rm -f cosign.key
+
+      - name: Keyless signing on main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          cd "$RUNNER_TEMP/sbom"
+
+          cosign sign-blob --yes \
+            --bundle sbom-cyclonedx.sigstore.json \
+            sbom-cyclonedx.json
+
+          cosign verify-blob \
+            --bundle sbom-cyclonedx.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/devsecops.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            sbom-cyclonedx.json
+
+      - name: Test SBOM integrity
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/sbom"
+
+          TAMPERED="$(mktemp)"
+          trap 'rm -f "$TAMPERED"' EXIT
+
+          jq '.version += 1' sbom-cyclonedx.json > "$TAMPERED"
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            VERIFY=(cosign verify-blob
+              --key cosign.pub
+              --bundle sbom-cyclonedx.sigstore.json)
+          else
+            VERIFY=(cosign verify-blob
+              --bundle sbom-cyclonedx.sigstore.json
+              --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/devsecops.yml@refs/heads/main"
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com")
+          fi
+
+          echo "[1] Verify original SBOM"
+          "${VERIFY[@]}" sbom-cyclonedx.json
+
+          echo "[2] Verify modified SBOM"
+          if "${VERIFY[@]}" "$TAMPERED" > "$RUNNER_TEMP/tamper.log" 2>&1; then
+            echo "[FAIL] Modified SBOM was accepted"
+            exit 1
+          fi
+
+          cat "$RUNNER_TEMP/tamper.log"
+
+          if ! grep -qi "invalid signature" "$RUNNER_TEMP/tamper.log"; then
+            echo "[FAIL] Unexpected verification error"
+            exit 1
+          fi
+
+          echo "[3] Recheck original SBOM"
+          "${VERIFY[@]}" sbom-cyclonedx.json
+
+          echo "[PASS] Modified SBOM rejected and original verified"
+
+      - name: Generate checksum
+        run: |
+          cd "$RUNNER_TEMP/sbom"
+          test -s sbom-cyclonedx.sigstore.json
+          sha256sum sbom-cyclonedx.json > sbom-cyclonedx.sha256
+
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: ${{ runner.temp }}/sbom/
+          retention-days: 90
+          if-no-files-found: error
 
   # ==========================================================================
   # JOB 5: SINGLE REQUIRED QUALITY GATE FOR BRANCH PROTECTION
