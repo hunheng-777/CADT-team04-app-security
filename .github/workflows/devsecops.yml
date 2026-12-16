@@ -104,13 +104,51 @@ jobs:
     needs: [lint-test, semgrep-sast]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: TODO Member 4 - replace this step
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install app dependencies
         run: |
-          echo "Member 4: DAST job is enabled but not implemented yet."
-          exit 1
+          if [ -f app/requirements.txt ]; then
+            pip install -r app/requirements.txt
+          else
+            pip install -r requirements.txt
+          fi
+
+      - name: Start the scan instance and create a short-lived token
+        run: bash .github/scripts/start_scan_app.sh
+
+      # API scan (not baseline): it reads the OpenAPI spec, so it calls every endpoint,
+      # sends attack payloads, and uses the Bearer token so it gets past login.
+      - name: ZAP API scan (OpenAPI, authenticated)
+        run: |
+          mkdir zap-out && cp .github/zap/openapi.json zap-out/ && chmod 777 zap-out
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" \
+            -e ZAP_AUTH_HEADER_VALUE="Bearer $ZAP_TOKEN" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t openapi.json -f openapi -O http://127.0.0.1:5000 \
+            -r zap.html -J zap.json -w zap.md -I
+
+      - name: ZAP gate (fail on High)
+        run: python .github/scripts/zap_gate.py zap-out/zap.json scan-data/audit.jsonl
+
+      - name: Upload ZAP report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-report
+          path: zap-out/
+          if-no-files-found: warn
 
   # ==========================================================================
   # JOB 4: SLOT FOR MEMBER 5 (Syft CycloneDX SBOM)

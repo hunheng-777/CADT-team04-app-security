@@ -1,0 +1,270 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Team 4 Digital Gov Banking API",
+    "version": "1.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:5000"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "internal": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Internal-Service-Token"
+      }
+    },
+    "schemas": {
+      "Transfer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from_account_id",
+          "to_account_id",
+          "amount_cents"
+        ],
+        "properties": {
+          "from_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "3f2b8c1e-5a7d-4e19-9c3a-1b2c3d4e5f60"
+          },
+          "to_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 100
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 140,
+            "example": "rent"
+          }
+        }
+      },
+      "Ask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "example": "How do I apply for a scholarship?"
+          },
+          "session_id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    },
+    "/api/v1/accounts/{user_id}": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "example": "3f2b8c1e-5a7d-4e19-9c3a-1b2c3d4e5f60"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "own accounts"
+          },
+          "400": {
+            "description": "bad id"
+          },
+          "401": {
+            "description": "auth"
+          },
+          "403": {
+            "description": "not yours"
+          },
+          "503": {
+            "description": "crypto down"
+          }
+        }
+      }
+    },
+    "/api/v1/transfers": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transfer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "done"
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "401": {
+            "description": "auth"
+          },
+          "403": {
+            "description": "not yours"
+          },
+          "404": {
+            "description": "no account"
+          },
+          "422": {
+            "description": "insufficient funds"
+          }
+        }
+      }
+    },
+    "/api/v1/internal/transfers": {
+      "post": {
+        "security": [
+          {
+            "internal": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transfer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "done"
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "401": {
+            "description": "auth"
+          }
+        }
+      }
+    },
+    "/api/v1/transactions": {
+      "get": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "example": "rent"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "own transactions"
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "401": {
+            "description": "auth"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-assist": {
+      "post": {
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ask"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "answer"
+          },
+          "202": {
+            "description": "needs approval"
+          },
+          "400": {
+            "description": "invalid"
+          },
+          "401": {
+            "description": "auth"
+          },
+          "403": {
+            "description": "blocked"
+          },
+          "429": {
+            "description": "slow down"
+          },
+          "503": {
+            "description": "unavailable"
+          }
+        }
+      }
+    }
+  }
+}
