@@ -85,7 +85,7 @@ jobs:
 
       - name: Keep SARIF as build evidence
         if: ${{ always() && hashFiles('semgrep.sarif') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: semgrep-sarif
           path: semgrep.sarif
@@ -144,7 +144,7 @@ jobs:
 
       - name: Upload ZAP report
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zap-report
           path: zap-out/
@@ -353,7 +353,7 @@ jobs:
           sha256sum sbom-cyclonedx.json > sbom-cyclonedx.sha256
 
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbom-cyclonedx
           path: ${{ runner.temp }}/sbom/
