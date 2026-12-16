@@ -6,3 +6,16 @@ venv/
 *.sarif
 .env
 .pytest_cache/
+
+# Local data and logs
+data/
+logs/
+
+# Local certificates and private keys
+certs/local_t1_ca.pem
+certs/local_t1_key.pem
+
+# Local testing scripts
+local_peer_sim.py
+mint_token.py
+run_local_test.py
