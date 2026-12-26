@@ -14,7 +14,7 @@ from common import crypto_client as crypto
 from common.auth import require_auth
 from common.logs import log_event
 from common.responses import ApiError
-from common.security import harden
+from common.security import ApiRequestHandler, harden
 from common.validation import parse_json, parse_query
 
 from . import db
@@ -189,5 +189,7 @@ def create_app(db_path=None):
 
 if __name__ == "__main__":
     create_app().run(
-        host=config.get("BIND_HOST", "127.0.0.1"), port=int(config.get("CITIZEN_PORT", "5002"))
+        host=config.get("BIND_HOST", "127.0.0.1"),
+        port=int(config.get("CITIZEN_PORT", "5002")),
+        request_handler=ApiRequestHandler,
     )

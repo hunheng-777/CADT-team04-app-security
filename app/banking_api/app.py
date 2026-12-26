@@ -15,13 +15,14 @@ from common import crypto_client as crypto
 from common.auth import require_auth
 from common.logs import log_event
 from common.responses import ApiError
-from common.security import harden, looks_like_sqli
+from common.security import ApiRequestHandler, harden, looks_like_sqli
 from common.validation import parse_json, parse_query
 
 from . import db
 
 ACCOUNT_NO = r"^[0-9]{12}$"
 MEMO = r"^[^\x00-\x1f\x7f]{0,100}$"  # free text, but no control characters
+MAX_ACCOUNTS_PER_USER = 5  # abuse limit: every account costs a Team 5 call and a database row
 
 
 # ---------- Input models (NIST SI-10): unknown fields are rejected ----------
@@ -133,6 +134,18 @@ def create_app(db_path=None):
     def create_account():
         body = parse_json(NewAccount)
         conn = db.get_db()
+        count = conn.execute(
+            "SELECT COUNT(*) FROM accounts WHERE owner = ?", (g.claims["sub"],)
+        ).fetchone()[0]
+        if count >= MAX_ACCOUNTS_PER_USER:
+            log_event(
+                "account_limit_reached", result="409", level="warning", limit=MAX_ACCOUNTS_PER_USER
+            )
+            raise ApiError(
+                409,
+                "ACCOUNT_LIMIT_REACHED",
+                f"You can have at most {MAX_ACCOUNTS_PER_USER} accounts.",
+            )
         account_id = str(uuid.uuid4())  # UUID first: T5 needs the record_id before the INSERT
         enc = crypto.encrypt("accounts", "balance", account_id, "0.00")
         for _ in range(5):  # retry on the (very unlikely) account number collision
@@ -284,5 +297,7 @@ def create_app(db_path=None):
 
 if __name__ == "__main__":
     create_app().run(
-        host=config.get("BIND_HOST", "127.0.0.1"), port=int(config.get("BANKING_PORT", "5001"))
+        host=config.get("BIND_HOST", "127.0.0.1"),
+        port=int(config.get("BANKING_PORT", "5001")),
+        request_handler=ApiRequestHandler,
     )

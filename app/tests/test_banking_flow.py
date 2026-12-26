@@ -55,3 +55,15 @@ def test_errors_do_not_leak_details(banking):
     assert r.status_code == 404 and "error" in r.get_json()
     assert banking.get("/health").get_json()["status"] == "ok"
     assert banking.get("/health").headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_account_limit_per_user(banking):
+    for _ in range(5):
+        r = banking.post("/api/v1/accounts", headers=ALICE, json={"currency": "USD"})
+        assert r.status_code == 201
+    r = banking.post("/api/v1/accounts", headers=ALICE, json={"currency": "USD"})
+    assert r.status_code == 409 and r.get_json()["error"]["code"] == "ACCOUNT_LIMIT_REACHED"
+    assert (
+        banking.post("/api/v1/accounts", headers=BOB, json={"currency": "USD"}).status_code == 201
+    )
+    assert len(banking.get("/api/v1/accounts", headers=ALICE).get_json()["accounts"]) == 5
