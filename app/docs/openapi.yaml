@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: Team 4 APIs (Banking + Citizen)
+  version: 1.0.0
+  description: |
+    Contract for T1, T3, T5, T6, T7, T10. Banking API listens on 5001, Citizen API on 5002 (TLS terminated in front in production).
+    Auth: `Authorization: Bearer <T1 JWT>` (RS256, iss https://auth.cadt.edu.kh, aud t4-banking-api).
+    Normal endpoints need token_use=access. Admin endpoints need token_use=jit + elevated_role=db_operator + ticket + approved_by.
+    Errors: 400 invalid input, 401 bad/expired/revoked token, 403 not allowed (wrong role or not the owner), 409 conflict, 503 T5/T1 unavailable.
+    Every error body is {"error": {"code": "...", "message": "..."}}.
+servers:
+  - url: http://127.0.0.1:5001
+    description: Banking API
+  - url: http://127.0.0.1:5002
+    description: Citizen API
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+paths:
+  /health:
+    get: {summary: Health check, security: [], responses: {"200": {description: ok}}}
+  /api/v1/accounts:
+    get: {summary: "Banking: my accounts (balance decrypted via T5)", responses: {"200": {description: ok}, "401": {description: bad token}}}
+    post:
+      summary: "Banking: open an account"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [currency], properties: {currency: {type: string, enum: [USD, KHR]}}}}}}
+      responses: {"201": {description: created}, "400": {description: invalid input}, "503": {description: T5 unavailable}}
+  /api/v1/accounts/lookup:
+    get:
+      summary: "Banking: check a recipient account number"
+      parameters: [{name: account_no, in: query, required: true, schema: {type: string, pattern: '^[0-9]{12}$'}}]
+      responses: {"200": {description: ok}, "400": {description: invalid input}, "404": {description: not found}}
+  /api/v1/accounts/{account_id}:
+    get:
+      summary: "Banking: one of my accounts (owner only)"
+      parameters: [{name: account_id, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {"200": {description: ok}, "403": {description: not the owner}, "404": {description: not found}}
+  /api/v1/transactions:
+    get:
+      summary: "Banking: transactions of my account, optional memo search"
+      parameters:
+        - {name: account_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: memo, in: query, required: false, schema: {type: string, maxLength: 100}}
+      responses: {"200": {description: ok}, "400": {description: invalid input}, "403": {description: not the owner}}
+  /api/v1/transfers:
+    post:
+      summary: "Banking: transfer money between accounts"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [from_account_id, to_account_no, amount], properties: {from_account_id: {type: string, format: uuid}, to_account_no: {type: string, pattern: '^[0-9]{12}$'}, amount: {type: string, example: "30.25"}, memo: {type: string, maxLength: 100}}}}}}
+      responses: {"200": {description: completed}, "400": {description: invalid input}, "403": {description: not the owner}, "409": {description: insufficient funds}}
+  /api/v1/admin/ledger-adjust:
+    post:
+      summary: "Banking (privileged, JIT token): set an account balance under a change ticket"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [account_id, new_balance, reason], properties: {account_id: {type: string, format: uuid}, new_balance: {type: string}, reason: {type: string, minLength: 5, maxLength: 200}}}}}}
+      responses: {"200": {description: adjusted}, "403": {description: not a valid JIT token}}
+  /api/v1/citizens/me:
+    get: {summary: "Citizen: my profile (National ID masked)", responses: {"200": {description: ok}, "404": {description: no profile yet}}}
+    put:
+      summary: "Citizen: create or update my profile (National ID encrypted via T5)"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [full_name, email, national_id], properties: {full_name: {type: string}, email: {type: string}, national_id: {type: string, pattern: '^[0-9]{9,12}$'}}}}}}
+      responses: {"200": {description: updated}, "201": {description: created}, "409": {description: National ID already registered}}
+  /api/v1/citizens/lookup:
+    get:
+      summary: "Citizen (role staff): find a citizen by National ID using T5's blind index"
+      parameters: [{name: national_id, in: query, required: true, schema: {type: string, pattern: '^[0-9]{9,12}$'}}]
+      responses: {"200": {description: ok}, "403": {description: not staff}, "404": {description: not found}}
+  /api/v1/applications:
+    get: {summary: "Citizen: my applications", responses: {"200": {description: ok}}}
+    post:
+      summary: "Citizen: submit an application"
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false, required: [title], properties: {title: {type: string}}}}}}
+      responses: {"201": {description: created}, "400": {description: invalid input}}
+  /api/v1/applications/{application_id}:
+    get:
+      summary: "Citizen: one of my applications (owner only)"
+      parameters: [{name: application_id, in: path, required: true, schema: {type: string, pattern: '^APP-[0-9A-Za-z]{4,12}$'}}]
+      responses: {"200": {description: ok}, "403": {description: not the owner}, "404": {description: not found}}
+    delete:
+      summary: "Citizen: delete one of my applications (owner only)"
+      parameters: [{name: application_id, in: path, required: true, schema: {type: string}}]
+      responses: {"204": {description: deleted}, "403": {description: not the owner}}

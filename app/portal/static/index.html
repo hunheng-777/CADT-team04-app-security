@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CADT Digital Services</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>CADT Digital Services</h1>
+    <div id="user-box" hidden>
+      <span id="user-name"></span>
+      <button id="logout" class="ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login-view" class="card narrow">
+      <h2>Sign in</h2>
+      <p class="muted">Paste your access token from the CADT identity service (Team 1).</p>
+      <textarea id="token" rows="4" spellcheck="false" aria-label="Access token"></textarea>
+      <button id="login">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+
+    <div id="app-view" hidden>
+      <div class="columns">
+        <div class="stack">
+          <section class="card">
+            <h2>My profile</h2>
+            <dl id="profile" class="facts"></dl>
+          </section>
+          <section class="card">
+            <h2>My accounts</h2>
+            <ul id="accounts" class="rows"></ul>
+          </section>
+          <section class="card">
+            <h2>My applications</h2>
+            <ul id="applications" class="rows"></ul>
+          </section>
+        </div>
+
+        <section class="card chat">
+          <h2>Ask the assistant</h2>
+          <div id="log" class="log" aria-live="polite"></div>
+          <form id="chat-form">
+            <input id="message" maxlength="1000" autocomplete="off" aria-label="Your question">
+            <button id="send">Send</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

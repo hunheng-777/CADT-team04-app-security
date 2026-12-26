@@ -1,0 +1,22 @@
+# NOTE: containers must be able to reach the Tailscale addresses of T1/T5/T10 (works on Linux hosts with Tailscale;
+# on Docker Desktop for Windows it may not). If not, run with `python scripts/run_all.py` instead.
+services:
+  banking:
+    build: {context: ., args: {APP: "banking_api.app:create_app()", PORT: "5001"}}
+    env_file: .env
+    environment: {BANKING_DB: /app/data/banking.db}
+    volumes: ["banking-data:/app/data"]
+    ports: ["127.0.0.1:5001:5001"]
+  citizen:
+    build: {context: ., args: {APP: "citizen_api.app:create_app()", PORT: "5002"}}
+    env_file: .env
+    environment: {CITIZEN_DB: /app/data/citizen.db}
+    volumes: ["citizen-data:/app/data"]
+    ports: ["127.0.0.1:5002:5002"]
+  portal:
+    build: {context: ., args: {APP: "portal.app:create_app()", PORT: "8080"}}
+    env_file: .env
+    environment: {BANKING_URL: "http://banking:5001", CITIZEN_URL: "http://citizen:5002"}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [banking, citizen]
+volumes: {banking-data: {}, citizen-data: {}}
