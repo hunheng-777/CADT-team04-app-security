@@ -103,7 +103,7 @@ jobs:
     if: ${{ vars.ENABLE_DAST == 'true' }}
     needs: [lint-test, semgrep-sast]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -119,35 +119,64 @@ jobs:
 
       - name: Install app dependencies
         run: |
-          if [ -f app/requirements.txt ]; then
-            pip install -r app/requirements.txt
-          else
-            pip install -r requirements.txt
-          fi
+          pip install -r app/requirements.txt
+          pip install pyyaml==6.0.2
 
-      - name: Start the scan instance and create a short-lived token
+      - name: Start the mock stack and create a test token
         run: bash .github/scripts/start_scan_app.sh
 
-      # API scan (not baseline): it reads the OpenAPI spec, so it calls every endpoint,
-      # sends attack payloads, and uses the Bearer token so it gets past login.
-      - name: ZAP API scan (OpenAPI, authenticated)
+      # One API definition per service, so ZAP knows which port to attack.
+      - name: Prepare one API definition per service
         run: |
-          mkdir zap-out && cp .github/zap/openapi.json zap-out/ && chmod 777 zap-out
+          mkdir zap-out && chmod 777 zap-out
+          python - <<'PY'
+          import json, yaml
+          spec = yaml.safe_load(open("app/docs/openapi.yaml", encoding="utf-8"))
+          for name, port in (("banking", 5001), ("citizen", 5002)):
+              spec["servers"] = [{"url": f"http://127.0.0.1:{port}"}]
+              with open(f"zap-out/openapi-{name}.json", "w", encoding="utf-8") as fh:
+                  json.dump(spec, fh)
+          PY
+
+      - name: ZAP API scan, Banking API (authenticated)
+        run: |
           docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" \
             -e ZAP_AUTH_HEADER_VALUE="Bearer $ZAP_TOKEN" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-api-scan.py -t openapi.json -f openapi -O http://127.0.0.1:5000 \
-            -r zap.html -J zap.json -w zap.md -I
+            zap-api-scan.py -t openapi-banking.json -f openapi \
+            -r zap-banking.html -J zap-banking.json -w zap-banking.md -I
+
+      - name: ZAP API scan, Citizen API (authenticated)
+        run: |
+          docker run --rm --network host -v "$PWD/zap-out:/zap/wrk:rw" \
+            -e ZAP_AUTH_HEADER_VALUE="Bearer $ZAP_TOKEN" \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t openapi-citizen.json -f openapi \
+            -r zap-citizen.html -J zap-citizen.json -w zap-citizen.md -I
+
+      # ZAP's reports quote the request headers, so remove the token before anything is saved.
+      - name: Remove the test token from the reports
+        if: ${{ always() }}
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" zap-out
+          sed -i -E 's/eyJ[A-Za-z0-9_.-]+/[TOKEN REMOVED]/g' zap-out/*.html zap-out/*.json zap-out/*.md || true
 
       - name: ZAP gate (fail on High)
-        run: python .github/scripts/zap_gate.py zap-out/zap.json scan-data/audit.jsonl
+        run: |
+          status=0
+          for r in zap-out/zap-banking.json zap-out/zap-citizen.json; do
+            python .github/scripts/zap_gate.py "$r" scan-data/app.log || status=1
+          done
+          exit $status
 
       - name: Upload ZAP report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
           name: zap-report
-          path: zap-out/
+          path: |
+            zap-out/
+            scan-data/app.log
           if-no-files-found: warn
 
   # ==========================================================================

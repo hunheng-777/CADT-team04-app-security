@@ -6,3 +6,5 @@ venv/
 *.sarif
 .env
 .pytest_cache/
+
+scan-data/
