@@ -100,7 +100,7 @@ jobs:
   # ==========================================================================
   dast-zap:
     name: DAST (OWASP ZAP)
-    if: ${{ vars.ENABLE_DAST == 'true' }}
+    if: ${{ vars.ENABLE_DAST == 'true' || github.event_name == 'workflow_dispatch' }}
     needs: [lint-test, semgrep-sast]
     runs-on: ubuntu-latest
     timeout-minutes: 45
