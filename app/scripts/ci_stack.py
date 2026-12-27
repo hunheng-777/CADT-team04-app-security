@@ -32,6 +32,9 @@ procs = [subprocess.Popen([sys.executable, "-m", m], cwd=ROOT, env=env) for m in
 time.sleep(2)
 TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
 TOKEN_FILE.write_text(helpers.make_token(sub="citizen_01", exp_in=TTL_SECONDS))
+# Extra throw-away test files, so attack tokens can be built against THIS stack's key.
+(TOKEN_FILE.parent / "t1_test_public.pem").write_bytes(helpers.PUBLIC_PEM)
+(TOKEN_FILE.parent / "jit_token.txt").write_text(helpers.jit_token(exp_in=TTL_SECONDS))
 print(f"CI stack is up. Token valid for {TTL_SECONDS} seconds.", flush=True)
 try:
     for p in procs:
