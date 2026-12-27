@@ -16,7 +16,7 @@ from common import config
 from common.auth import check_revocation, decode_token
 from common.logs import log_event
 from common.responses import ApiError
-from common.security import harden
+from common.security import ApiRequestHandler, harden
 from common.validation import parse_json
 
 STATIC = config.ROOT / "portal" / "static"
@@ -179,6 +179,6 @@ if __name__ == "__main__":
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.minimum_version = ssl.TLSVersion.TLSv1_3
         ctx.load_cert_chain(cert, key)
-        app.run(host=host, port=port, ssl_context=ctx)
+        app.run(host=host, port=port, ssl_context=ctx, request_handler=ApiRequestHandler)
     else:
-        app.run(host=host, port=port)
+        app.run(host=host, port=port, request_handler=ApiRequestHandler)

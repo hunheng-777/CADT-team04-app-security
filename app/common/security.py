@@ -7,6 +7,7 @@ import uuid
 from flask import g, jsonify, request
 from pydantic import ValidationError
 from werkzeug.exceptions import HTTPException
+from werkzeug.serving import WSGIRequestHandler
 
 from .crypto_client import CryptoUnavailable
 from .logs import log_event
@@ -17,6 +18,17 @@ _SQLI = re.compile(
     r"(?i)(\bunion\b.{0,40}\bselect\b|\b(or|and)\b\s+\S+\s*=\s*\S+|--|/\*|"
     r";\s*(drop|select|insert|update|delete)\b|'\s*(or|and)\b|\bsleep\s*\()"
 )
+
+
+class ApiRequestHandler(WSGIRequestHandler):
+    """Dev-server handler: the Server header says "api" instead of the software name and version.
+
+    Python's web server adds that header itself, so an after_request header would be a second line.
+    Gunicorn (Docker) always sends "Server: gunicorn", without a version.
+    """
+
+    def version_string(self):
+        return "api"
 
 
 def looks_like_sqli(text):

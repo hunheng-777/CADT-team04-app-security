@@ -12,4 +12,5 @@ USER app
 ARG APP="banking_api.app:create_app()"
 ARG PORT=5001
 ENV APP=${APP} PORT=${PORT}
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ['PORT'] + '/health', timeout=3)"
 CMD ["sh", "-c", "gunicorn -b 0.0.0.0:${PORT} \"${APP}\""]
