@@ -1,0 +1,16 @@
+.env
+*.db
+data/
+logs/
+*.log
+__pycache__/
+.pytest_cache/
+.venv/
+certs/portal.key
+certs/portal.crt
+jit_token.txt
+*.token
+*.pem
+!certs/t1_ca_cert.pem
+*.key
+*.csr
