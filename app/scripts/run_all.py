@@ -4,13 +4,13 @@
                                         and creates demo data (accounts, balances, transfers)
 """
 
-import json
 import os
 import subprocess
 import sys
 import time
-import urllib.request
 from pathlib import Path
+
+import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -39,12 +39,10 @@ if mock:
 
 
 def call(method, url, token, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read() or b"null")
+    headers = {"Authorization": f"Bearer {token}"}
+    resp = requests.request(method, url, json=body, headers=headers, timeout=10)
+    resp.raise_for_status()
+    return resp.json() if resp.content else None
 
 
 def wait_for(urls, seconds=20):
@@ -52,9 +50,9 @@ def wait_for(urls, seconds=20):
     for url in urls:
         while True:
             try:
-                urllib.request.urlopen(url, timeout=2).close()
+                requests.get(url, timeout=2).close()
                 break
-            except OSError:
+            except requests.RequestException:
                 if time.time() > end:
                     return False
                 time.sleep(0.3)
